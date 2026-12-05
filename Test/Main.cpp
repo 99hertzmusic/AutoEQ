@@ -9,6 +9,7 @@
 #include <cmath>
 #include <map>
 #include "LicenceTests.h"
+#include "Promo3D.h"
 
 using APP = AutoEQAudioProcessor;
 using Buf = juce::AudioBuffer<float>;
@@ -976,10 +977,60 @@ static int render (int argc, char** argv)
     return 0;
 }
 
+// ── 3D promo take (Blender): the page demo's storyboard, every change a real press or dial turn ──
+//   AutoEQTest promo3d <outdir> <loop.wav> <bpm> [depth=40] [outputDb=0]
+// The piano with everything off; AUTO pressed (DEPTH 40), the ringing turned down; OUTPUT turned to the measured level
+// drop so it plays at the same loudness (skipped when 0); two bars of tail.
+static int promo3dTake (int argc, char** argv)
+{
+    const juce::File od { juce::String (argv[2]) };
+    double rate = 48000.0;
+    auto loop = promo3d::load (juce::File (juce::String (argv[3])), rate);
+    const double bpm = juce::String (argv[4]).getDoubleValue();
+    const float depth = argc > 5 ? juce::String (argv[5]).getFloatValue() : 40.0f;
+    const float outDb = argc > 6 ? juce::String (argv[6]).getFloatValue() : 0.0f;
+    if (loop.getNumSamples() == 0) return 1;
+    const double bar = 240.0 / bpm;
+    juce::ignoreUnused (bar);
+    // the piano phrase is 13.2 s and isn't looped: AUTO a third of the way in, the end card over its last 3.4 s
+    const double autoAt = 4.4, outAt = 6.4, stopAt = 8.8, seconds = 12.2;
+    if (loop.getNumSamples() < (int) (seconds * rate)) { std::printf ("promo3d: the piano is shorter than the take\n"); return 1; }
+    auto& input = loop;
+    auto p = makeProc (true, rate, BS, false);
+    { hz::LicenceInfo li; li.kind = hz::LicenceInfo::pro; p->setLicenceInfo (li); }
+    promo3d::Head head; head.bpm = bpm;
+    p->setPlayHead (&head);
+    setParam (*p, "mode", 0.0f);
+    setCombo (*p, 0);                      // everything off: the dry sound
+    setParam (*p, "depth", depth);
+    setParam (*p, "output", 0.0f);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+    auto* e = dynamic_cast<AutoEQAudioProcessorEditor*> (ed.get());
+
+    promo3d::Job job;
+    job.proc = p.get(); job.editor = ed.get(); job.input = &input; job.sr = rate; job.block = BS; job.bpm = bpm;
+    job.seconds = seconds; job.stopAt = stopAt;
+    job.accent = juce::Colour (0xff9be564);
+    job.outDir = od;
+    job.tick = [e] { e->timerCallback(); };
+    auto* autoKey = promo3d::find (*ed, "AUTO");
+    auto* output = promo3d::findKnob (*ed, *p, "output");
+    if (autoKey == nullptr || output == nullptr) { std::printf ("promo3d: AUTO / OUTPUT not found\n"); return 1; }
+    job.events.push_back ({ 0.0, nullptr, 0, 0, "A 90s piano. AUTO off: it rings." });
+    // the light strip on top of the AUTO key is its on switch
+    job.events.push_back ({ autoAt, autoKey, 0, 0, "AUTO on. The ringing is turned down.",
+                            [&] { std::printf ("autoOn after press: %.0f\n", p->apvts.getRawParameterValue ("autoOn")->load()); },
+                            { autoKey->getWidth() / 2, 9 } });
+    if (outDb != 0.0f) job.events.push_back ({ outAt, output, (double) outDb, 0.8, "OUTPUT matched. Same level, less ring." });
+    job.atBlock = [&] (juce::int64 pos) { head.ppq = (double) pos / rate * bpm / 60.0; head.samples = pos; };
+    return promo3d::run (job) ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     std::setvbuf (stdout, nullptr, _IONBF, 0);
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc >= 5 && juce::String (argv[1]) == "promo3d") return promo3dTake (argc, argv);
     if (argc >= 5 && juce::String (argv[1]) == "render") return render (argc, argv);
     if (argc >= 2 && juce::String (argv[1]) == "licstatus")   // read-only: what this computer's saved licence unlocks
     {
