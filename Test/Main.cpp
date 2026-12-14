@@ -4,6 +4,7 @@
 //   AutoEQTest render <in.wav> <out.wav> <sc.wav|-> [param=value ...] [unlocked=0]   latency-compensated render
 //   AutoEQTest learn <in.wav>                                        print what LEARN finds
 //   AutoEQTest agrender <in.wav> <out.wav> <curve.csv> [param=value ...] [autogain=0]   render + auto gain curve (AutoGainTests.h)
+//   AutoEQTest agshot <out.png>                                      guide picture for AUTO GAIN
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
@@ -1045,6 +1046,7 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI init;
     if (argc >= 5 && juce::String (argv[1]) == "promo3d") return promo3dTake (argc, argv);
     if (argc >= 5 && juce::String (argv[1]) == "agrender") return agRender (argc, argv);
+    if (argc >= 3 && juce::String (argv[1]) == "agshot") return agShot (juce::String (argv[2]));
     if (argc >= 5 && juce::String (argv[1]) == "render") return render (argc, argv);
     if (argc >= 2 && juce::String (argv[1]) == "licstatus")   // read-only: what this computer's saved licence unlocks
     {

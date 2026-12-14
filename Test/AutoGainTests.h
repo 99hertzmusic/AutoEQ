@@ -394,3 +394,24 @@ static int agRender (int argc, char** argv)
                  curve.back(), p->cpuSeconds / (p->cpuSamples / fs) * 100.0);
     return 0;
 }
+
+// ── agshot: the guide picture for AUTO GAIN (licensed, no e-mail on screen, after a drum loop) ──
+//   AutoEQTest agshot <out.png>
+static int agShot (const juce::String& path)
+{
+    auto p = std::make_unique<APP>();
+    { hz::LicenceInfo li; li.kind = hz::LicenceInfo::pro; p->setLicenceInfo (li); }
+    p->setRateAndBufferSizeDetails (SR, BS); p->prepareToPlay (SR, BS);
+    setParam (*p, "depth", 80.0f);
+    const auto in = drumLoop (6.0);
+    run (*p, in);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (p->createEditor());
+    if (auto* t = dynamic_cast<juce::Timer*> (ed.get())) for (int i = 0; i < 25; ++i) t->timerCallback();
+    // The OUTPUT section only, at 4x (sharp at the guide's 520 px on retina screens)
+    auto img = ed->createComponentSnapshot ({ 740, 440, 260, 190 }, true, 4.0f);
+    juce::FileOutputStream fo { juce::File (path) };
+    fo.setPosition (0); fo.truncate();
+    juce::PNGImageFormat().writeImageToStream (img, fo);
+    std::printf ("%s (auto gain %+.1f dB)\n", path.toRawUTF8(), p->autoGain.currentDb());
+    return 0;
+}
