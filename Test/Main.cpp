@@ -3,6 +3,7 @@
 //   AutoEQTest <outdir> [pro=KEY trial=KEY expired=KEY bad=KEY]     all tests + UI snapshots
 //   AutoEQTest render <in.wav> <out.wav> <sc.wav|-> [param=value ...] [unlocked=0]   latency-compensated render
 //   AutoEQTest learn <in.wav>                                        print what LEARN finds
+//   AutoEQTest agrender <in.wav> <out.wav> <curve.csv> [param=value ...] [autogain=0]   render + auto gain curve (AutoGainTests.h)
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../Source/PluginProcessor.h"
 #include "../Source/PluginEditor.h"
@@ -177,9 +178,14 @@ static void setLic (APP& p, int kind)
     p.setLicenceInfo (li);
 }
 
+// 1.2.0: AUTO GAIN on or off for the processors makeProc makes. The tests of the 1.1.0 DSP shape (how deep AUTO cuts,
+// where SPACE carves, EQ curves) measure with it off; latency, block sizes, clicks, the AUTO GAIN tests and the UI
+// run with it on (as shipped).
+static bool agOn = true;
 static std::unique_ptr<APP> makeProc (bool unlocked, double fs = SR, int bs = BS, bool scBus = true)
 {
     auto p = std::make_unique<APP>();
+    p->autoGain.testOff = ! agOn;
     setLic (*p, unlocked ? hz::LicenceInfo::pro : hz::LicenceInfo::none);
     if (! scBus) p->getBus (true, 1)->enable (false);
     p->setRateAndBufferSizeDetails (fs, bs);
@@ -879,6 +885,8 @@ static void cpuTests()
     }
 }
 
+#include "AutoGainTests.h"
+
 // ── UI ───────────────────────────────────────────────────────────────────────
 static void snapshots (const juce::File& outDir)
 {
@@ -933,6 +941,11 @@ static void snapshots (const juce::File& outDir)
     snap ("ui-15-all-three-on-eq-view.png", hz::LicenceInfo::pro, nullptr, [] (APP& p) { setCombo (p, 7); setParam (p, "mode", 1.0f); });
     snap ("ui-16-eq-view-switched-off.png", hz::LicenceInfo::pro, nullptr, [] (APP& p) { setCombo (p, 1); setParam (p, "mode", 1.0f); });
     snap ("ui-17-space-view-switched-off.png", hz::LicenceInfo::pro, nullptr, [] (APP& p) { setCombo (p, 1); setParam (p, "mode", 2.0f); });
+    // 1.2.0 AUTO GAIN: the makeup on the OUTPUT ring (cream arc) + "AUTO GAIN +x DB" under the dial
+    snap ("ui-18-auto-gain.png", hz::LicenceInfo::pro, nullptr, [] (APP& p) { setParam (p, "depth", 100.0f); });
+    snap ("ui-19-auto-gain-with-trim.png", hz::LicenceInfo::pro, nullptr, [] (APP& p) { setParam (p, "depth", 100.0f); setParam (p, "output", -3.0f); });
+    snap ("ui-20-auto-gain-eq-view.png", hz::LicenceInfo::pro, nullptr, [] (APP& p) { setCombo (p, 3); setParam (p, "mode", 1.0f); setParam (p, APP::bandId (1, "Gain"), -9.0f); setParam (p, APP::bandId (3, "Gain"), -6.0f); setParam (p, APP::bandId (5, "Gain"), -6.0f); setParam (p, "depth", 100.0f); });
+    snap ("ui-21-auto-gain-free.png", hz::LicenceInfo::none, nullptr, [] (APP& p) { setParam (p, "depth", 100.0f); });
 }
 
 // ── Render (for comparisons) ─────────────────────────────────────────────────
@@ -1031,6 +1044,7 @@ int main (int argc, char** argv)
     std::setvbuf (stdout, nullptr, _IONBF, 0);
     juce::ScopedJuceInitialiser_GUI init;
     if (argc >= 5 && juce::String (argv[1]) == "promo3d") return promo3dTake (argc, argv);
+    if (argc >= 5 && juce::String (argv[1]) == "agrender") return agRender (argc, argv);
     if (argc >= 5 && juce::String (argv[1]) == "render") return render (argc, argv);
     if (argc >= 2 && juce::String (argv[1]) == "licstatus")   // read-only: what this computer's saved licence unlocks
     {
@@ -1071,17 +1085,22 @@ int main (int argc, char** argv)
     const juce::File outDir (argc > 1 ? juce::String (argv[1]) : juce::File::getCurrentWorkingDirectory().getFullPathName());
     outDir.createDirectory();
 
+    agOn = true;    // as shipped
     latencyTests();
+    clickTests();
+    agOn = false;   // the 1.1.0 DSP shape, without the makeup
+    std::printf ("\n(the next sections measure the AUTO / SPACE / EQ shape with AUTO GAIN off)\n");
     autoTests (outDir);
     spaceTests (outDir);
     sidechainDetection();
     eqTests();
-    clickTests();
     switchTests();
     stateTests();
     freeTests();
     monoTests();
     cpuTests();
+    agOn = true;
+    autoGainTests (outDir);
     snapshots (outDir);
 
     std::printf ("\n== Licence keys ==\n");

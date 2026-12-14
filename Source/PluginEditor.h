@@ -171,6 +171,7 @@ private:
     juce::String ledLabel, ledText, ledRightLabel, ledRightText;
     float ledProgress = -1.0f;
     bool ledWarn = false;
+    juce::String autoGainText { "AUTO GAIN 0 DB" };
     int seenLicenceVersion = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AutoEQAudioProcessorEditor)

@@ -184,6 +184,22 @@ public:
             g.setColour (Pal::accent);
             g.strokePath (arc, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         }
+        if (props.contains ("makeupPos"))
+        {
+            // OUTPUT: the auto gain carries on from the dial (cream arc + end tick): where the level really is.
+            const float a2 = startAngle + juce::jlimit (0.0f, 1.0f, (float) props["makeupPos"]) * (endAngle - startAngle);
+            if (std::abs (a2 - angle) > 0.004f)
+            {
+                juce::Path mk;
+                mk.addCentredArc (c.x, c.y, R * 0.79f, R * 0.79f, 0, juce::jmin (angle, a2), juce::jmax (angle, a2), true);
+                g.setColour (Pal::level.withAlpha (0.22f));
+                g.strokePath (mk, juce::PathStrokeType (4.5f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+                g.setColour (Pal::level.withAlpha (0.9f));
+                g.strokePath (mk, juce::PathStrokeType (1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::butt));
+                const float sx2 = std::sin (a2), sy2 = -std::cos (a2);
+                g.drawLine (c.x + sx2 * R * 0.70f, c.y + sy2 * R * 0.70f, c.x + sx2 * R * 0.88f, c.y + sy2 * R * 0.88f, 1.6f);
+            }
+        }
         const auto& body = knobBody (D);
         g.drawImage (body, juce::Rectangle<float> (c.x - R, c.y - R, (float) D, (float) body.getHeight() / 2.0f));
 
@@ -1472,6 +1488,17 @@ void AutoEQAudioProcessorEditor::timerCallback()
     shown ("low", e.spectral.lowHz);
     shown ("high", e.spectral.highHz);
     for (auto* k : knobs) k->value = valueText (*k);
+    // AUTO GAIN (1.2.0): the makeup moves on the OUTPUT dial's ring, and is written under it.
+    {
+        const float mk = proc.autoGain.currentDb();
+        auto& sl = knob ("output")->slider;
+        auto* prm = proc.apvts.getParameter ("output");
+        const float pos = prm->convertTo0to1 (juce::jlimit (-18.0f, 18.0f, e.outputDb + mk));
+        const float old = (float) sl.getProperties().getWithDefault ("makeupPos", -1.0f);
+        if (std::abs (old - pos) > 1.0e-4f) { sl.getProperties().set ("makeupPos", pos); sl.repaint(); }
+        const auto txt = "AUTO GAIN " + fmtDb (mk);
+        if (txt != autoGainText) { autoGainText = txt; repaint (knob ("output")->slider.getBounds().expanded (60, 70)); }
+    }
 
     // EQ: band-dependent controls
     if (display.selected != boundBand) bindBand (display.selected);
@@ -1683,6 +1710,14 @@ void AutoEQAudioProcessorEditor::paint (juce::Graphics& g)
         g.setFont (Fonts::led (mode == eqMode ? 11.5f : 13.0f, 0.03f));
         g.setColour (Pal::accent.withAlpha ((k->slider.locked ? 0.7f : 1.0f) * juce::jmax (0.5f, alpha)));
         g.drawText (k->value, cell.translated (0, 17.0f).expanded (8.0f, 0.0f), juce::Justification::centred);
+        if (k->paramId == "output")
+        {
+            g.setFont (Fonts::led (mode == eqMode ? 10.5f : 11.5f, 0.03f));
+            g.setColour (Pal::level.withAlpha (0.85f));
+            auto r = cell.translated (0, 34.0f).expanded (14.0f, 0.0f);
+            if (r.getRight() > W - 26.0f) r.setX (W - 26.0f - r.getWidth());   // keep it inside the panel (EQ view: dial at the edge)
+            g.drawText (autoGainText, r, juce::Justification::centred);
+        }
 
         bool shortLabels = true;
         for (auto& l : k->stepLabels) shortLabels = shortLabels && l.length() <= 4;

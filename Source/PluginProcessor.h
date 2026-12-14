@@ -8,6 +8,7 @@
 #include "Features.h"
 #include "SpectralEngine.h"
 #include "ParametricEQ.h"
+#include "AutoGain.h"
 #include "Licence/Licence.h"
 
 // AutoEQ: one plugin, three sections that can run together (26 Nov 2026: AUTO, EQ and SPACE each have an ON switch;
@@ -19,6 +20,7 @@
 //  EQ    (upgrade): 8-band parametric EQ (MusicStation's EQ), every bell / shelf can be dynamic.
 //  SPACE (upgrade): carves this track wherever the sidechain (vocal, kick...) has energy (Trackspacer-style).
 // The free / upgrade split lives in Features.h (aeq::gate). Latency = the spectral frame, the same in every mode.
+// 1.2.0: AUTO GAIN after all three (AutoGain.h): the output plays as loud as the input, then OUTPUT trims.
 class AutoEQAudioProcessor : public juce::AudioProcessor
 {
 public:
@@ -80,6 +82,7 @@ public:
     // ── Engines (the editor reads their display data) ─────────────────────
     aeq::SpectralEngine spectral;
     aeq::ParametricEQ eq;
+    aeq::AutoGain autoGain;              // 1.2.0: output level = input level, always on (OUTPUT trims on top)
     double getRate() const { return sr; }
     std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
 

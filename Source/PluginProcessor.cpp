@@ -158,6 +158,7 @@ void AutoEQAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock
     sr = sampleRate;
     spectral.prepare (sampleRate, 2);
     eq.prepare (sampleRate);
+    autoGain.prepare (sampleRate);
     latency = spectral.latency();
     setLatencySamples (latency);
     dryLine.setSize (2, latency, false, true, false);
@@ -283,7 +284,14 @@ void AutoEQAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const float* scp[2] = { scCh > 0 ? sc.getReadPointer (0) : nullptr, scCh > 1 ? sc.getReadPointer (1) : (scCh > 0 ? sc.getReadPointer (0) : nullptr) };
     spectral.process (io, numCh, scCh > 0 ? scp : nullptr, scCh, n, spec);
 
-    // Output level
+    // 3. AUTO GAIN: back to the input's loudness (measured against the delayed dry, which lines up with io).
+    //    Held while DELTA is on (no makeup on what was taken out) and when nothing is switched on.
+    {
+        const float* dryp[2] = { dryBuf.getReadPointer (0), dryBuf.getReadPointer (numCh > 1 ? 1 : 0) };
+        autoGain.process (dryp, io, numCh, n, (e.autoOn || e.eqOn || e.spaceOn) && ! e.delta);
+    }
+
+    // Output level (trim on top of the auto gain)
     sOut.setTargetValue (juce::Decibels::decibelsToGain (e.outputDb));
     float outPk = 0.0f;
     if (sOut.isSmoothing() || std::abs (sOut.getTargetValue() - 1.0f) > 1.0e-6f)
@@ -384,6 +392,7 @@ void AutoEQAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         }
         state.appendChild (t, nullptr);
     }
+    state.setProperty ("autoGainDb", autoGain.currentDb(), nullptr);   // so a reopened session starts level-matched
     if (auto xml = state.createXml()) copyXmlToBinary (*xml, destData);
 }
 
@@ -411,6 +420,9 @@ void AutoEQAudioProcessor::setStateInformation (const void* data, int sizeInByte
     auto tree = juce::ValueTree::fromXml (*xml);
     const auto learned = tree.getChildWithName ("Learned").createCopy();
     tree.removeChild (tree.getChildWithName ("Learned"), nullptr);
+    // Auto gain (1.2.0): sessions from 1.2.0 on carry the last makeup; older ones (no property) measure from 0 dB.
+    if (tree.hasProperty ("autoGainDb")) autoGain.seed ((float) tree.getProperty ("autoGainDb"));
+    tree.removeProperty ("autoGainDb", nullptr);
     migrateOldState (tree);
     apvts.replaceState (tree);
     restoreLearned (learned);
